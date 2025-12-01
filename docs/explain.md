@@ -81,7 +81,7 @@ Este é o coração da lógica de seleção.
 ### G. Gerenciamento de Estado
 *Componentes: COMPARADOR (74HC85), Flip-Flop (74HC74)*
 
-*   **COMPARADOR:** Compara o valor do `PONTEIRO` com o `NIVEL`. Se forem iguais (`A=B`), gera o sinal `FIM_SEQ`, indicando que o jogador completou a rodada atual. Isso reseta o ponteiro e incrementa o nível.
+*   **COMPARADOR:** Compara o valor do `PONTEIRO` com o `NIVEL`. Se o Ponteiro for maior que o Nível (`A>B`), gera o sinal `FIM_SEQ`, indicando que o jogador completou a rodada atual. Isso reseta o ponteiro e incrementa o nível.
 *   **FLIP-FLOP (Gerente):** Armazena o estado de "Game Over". Se um erro for detectado, ele trava o sistema, impedindo novas jogadas até o reset.
 
 ---

@@ -131,17 +131,17 @@ class GeniusTUI:
         table.add_row("[bold]Contadores (74HC4040)[/]", "")
         table.add_row("Clock Global", str(self.circuit.clock_count))
         table.add_row("Ponteiro (Endereço)", f"{self.circuit.pointer:04b} ({self.circuit.pointer})")
-        table.add_row("Nível (Limite)", f"{self.circuit.level:04b} ({self.circuit.level})")
+        table.add_row("Nível (Limite)", f"{self.circuit.level:04b} (Nível {self.circuit.level + 1})")
         table.add_row("", "") # Spacer
         
         # Comparador
         comp = self.circuit.compare_pointer_level()
-        if comp['A<B']:
-            comp_status = "[yellow]A < B (Exibindo)[/]"
+        if comp['A>B']:
+            comp_status = "[cyan]A > B (Fim Sequência)[/]"
         elif comp['A=B']:
-            comp_status = "[cyan]A = B (Fim Sequência)[/]"
+            comp_status = "[yellow]A = B (Último Passo)[/]"
         else:
-            comp_status = "[green]A > B (Aguardando)[/]"
+            comp_status = "[green]A < B (Jogando)[/]"
         
         table.add_row("[bold]Comparador (74HC85)[/]", "")
         table.add_row("Status (Ponteiro vs Nível)", comp_status)
@@ -283,7 +283,7 @@ class GeniusTUI:
         # Loop de níveis (até o limite da memória ou erro)
         while self.circuit.level <= 3 and not self.circuit.game_over:
             level = self.circuit.level
-            self.log(f"--- NÍVEL {level} ---", "highlight")
+            self.log(f"--- NÍVEL {level + 1} ---", "highlight")
             
             # --- FASE DE EXIBIÇÃO ---
             self.log("Exibindo sequência...", "info")
@@ -296,11 +296,11 @@ class GeniusTUI:
             console.print(self.render())
             time.sleep(0.5)
 
-            for i in range(level):
+            for i in range(level + 1):
                 # Atualiza estado no ponteiro atual
                 self.last_action_result = self.circuit.simulate({})
                 led = self.last_action_result.get('led_color', 'OFF')
-                self.log(f"Passo {i+1}/{level}: {led}")
+                self.log(f"Passo {i+1}/{level + 1}: {led}")
                 
                 # Renderiza para mostrar o LED aceso
                 console.clear()
@@ -334,7 +334,7 @@ class GeniusTUI:
                 color_map = {'00': 0, '01': 1, '10': 2, '11': 3}
                 colors = ['VERMELHO', 'VERDE', 'AZUL', 'AMARELO']
                 
-                for i in range(level):
+                for i in range(level + 1):
                     bit_pair = mem_bin[7-(i*2+1)] + mem_bin[7-(i*2)]
                     btn_idx = color_map.get(bit_pair, 0)
                     
@@ -356,12 +356,12 @@ class GeniusTUI:
                         time.sleep(2)
                         return
                     elif self.last_action_result['status'] == 'LEVEL_UP':
-                        self.log(f"✓ Nível {level} completo!", "success")
+                        self.log(f"✓ Nível {level + 1} completo!", "success")
                     
                     time.sleep(0.8)
                     
                     # Apaga LED após resposta
-                    if i < level - 1:  # Não apaga no último
+                    if i < level:  # Não apaga no último
                         self.last_action_result['led_color'] = 'OFF'
                         console.clear()
                         console.print(self.render())
@@ -370,9 +370,9 @@ class GeniusTUI:
                 # Modo Treino: Jogador joga
                 # Loop até completar o nível ou errar
                 steps_completed = 0
-                while steps_completed < level and not self.circuit.game_over:
+                while steps_completed <= level and not self.circuit.game_over:
                     # Espera input do usuário
-                    self.log(f"Sua vez (Passo {steps_completed+1}/{level}) - Pressione R, G, B, Y...", "warning")
+                    self.log(f"Sua vez (Passo {steps_completed+1}/{level + 1}) - Pressione R, G, B, Y...", "warning")
                     console.clear()
                     console.print(self.render())
                     
@@ -404,7 +404,7 @@ class GeniusTUI:
                             steps_completed += 1
                             time.sleep(0.5)
                         elif self.last_action_result['status'] == 'LEVEL_UP':
-                            self.log(f"✓ Nível {level} completo!", "success")
+                            self.log(f"✓ Nível {level + 1} completo!", "success")
                             steps_completed += 1
                             time.sleep(0.5)
                     elif key == 'Q':

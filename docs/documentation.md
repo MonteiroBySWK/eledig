@@ -228,8 +228,8 @@ OR(XOR_Bit0, XOR_Bit1) = OR(0, 1) = 1 → ERRO → GAME OVER
        ↓
 ┌──────────────────────────────────────────────┐
 │ COMPARADOR (74HC85)                          │
-│ Compara: Ponteiro (3) vs Nível (3)          │
-│ Resultado: A=B → Modo RESPOSTA               │
+│ Compara: Ponteiro (3) vs Nível (2)          │
+│ Resultado: A>B → FIM DA SEQUÊNCIA            │
 └──────┬───────────────────────────────────────┘
        │
        ↓
@@ -278,10 +278,10 @@ OR(XOR_Bit0, XOR_Bit1) = OR(0, 1) = 1 → ERRO → GAME OVER
 
 ### Estado 2: EXIBIÇÃO DA SEQUÊNCIA
 
-**Quando:** `Ponteiro < Nível`
+**Quando:** `Ponteiro <= Nível`
 
 **Ação:**
-1. Comparador detecta: `A<B = 1`
+1. Comparador detecta: `A<=B`
 2. Multiplexador seleciona entrada I0 (Memória)
 3. Decodificador aciona LED correspondente
 4. Sistema exibe sequência completa para o jogador
@@ -295,7 +295,7 @@ Memória → Multiplexador → Decodificador → LED acende
 
 ### Estado 3: AGUARDANDO RESPOSTA
 
-**Quando:** `Ponteiro ≥ Nível`
+**Quando:** `Ponteiro > Nível`
 
 **Ação:**
 1. Comparador detecta: `A=B = 1`

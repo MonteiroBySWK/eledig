@@ -41,7 +41,7 @@ class Circuit:
         # Estado do jogo
         self.clock_count = 0
         self.pointer = 0
-        self.level = 1
+        self.level = 0  # Nível 0 = Sequência de tamanho 1
         self.game_over = False
         self.mode = "IDLE"  # IDLE, SHOWING, WAITING, CHECKING
         
@@ -49,7 +49,7 @@ class Circuit:
         """Reseta o circuito para o estado inicial."""
         self.clock_count = 0
         self.pointer = 0
-        self.level = 1
+        self.level = 0
         self.game_over = False
         self.mode = "IDLE"
         self.memory.reset()

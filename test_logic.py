@@ -20,7 +20,7 @@ def test_auto_run():
         
         # Display Phase
         circuit.pointer = 0
-        for i in range(level):
+        for i in range(level + 1):
             res = circuit.simulate({})
             print(f"Display Step {i}: {res['led_color']}")
             circuit.pointer += 1
@@ -31,7 +31,7 @@ def test_auto_run():
         mem_bin = f"{mem_val:08b}"
         color_map = {'00': 0, '01': 1, '10': 2, '11': 3}
         
-        for i in range(level):
+        for i in range(level + 1):
             bit_pair = mem_bin[7-(i*2+1)] + mem_bin[7-(i*2)]
             btn_idx = color_map.get(bit_pair, 0)
             

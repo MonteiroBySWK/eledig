@@ -634,7 +634,7 @@ def generate_complete_game_flow():
         led_ativo = decoder.get_active_led([mux_a, mux_b])
         
         # Determina o modo (apenas para status)
-        modo = 'EXIBINDO' if ponteiro < nivel else 'AGUARDANDO'
+        modo = 'EXIBINDO' if ponteiro <= nivel else 'AGUARDANDO'
         
         # Detecta erro: Comparação XOR entre MUX (Memória) e Jogador
         detector = ErrorDetector()
