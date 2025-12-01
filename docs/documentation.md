@@ -42,7 +42,7 @@ O circuito é organizado em **5 blocos funcionais principais**:
 ┌─────────────────────────────────────────────────────────────┐
 │              BLOCO 3: CONTROLE DE FLUXO                      │
 │  74HC85 (Comparador) + 74HC153 (Multiplexador)              │
-│  → Determina modo (Exibição/Resposta) e seleciona fonte     │
+│  → Determina modo (Exibição/Resposta) e seleciona memória   │
 └────────────────────┬────────────────────────────────────────┘
                      │
                      ↓
@@ -53,7 +53,7 @@ O circuito é organizado em **5 blocos funcionais principais**:
                      
 ┌─────────────────────────────────────────────────────────────┐
 │              BLOCO 5: VALIDAÇÃO DE JOGADA                    │
-│  Diodos + 74HC86 (XOR) → Detecta erros do jogador           │
+│  Diodos + 74HC86 (XOR) → Compara Memória vs Jogador         │
 └─────────────────────────────────────────────────────────────┘
 ```
 

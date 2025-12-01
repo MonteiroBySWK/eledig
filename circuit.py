@@ -3,9 +3,10 @@ Implementação completa do Circuito Digital do Jogo Genius.
 Integra todos os componentes lógicos em uma arquitetura funcional.
 """
 
-from components.logic_gates import (
+from components.logic_gates import AND, OR
+from components.ci import (
     Counter, FlipFlopD, Multiplexer, Decoder,
-    Comparator, DiodeEncoder, ErrorDetector, AND, OR
+    Comparator, DiodeEncoder, ErrorDetector
 )
 from typing import Dict, Tuple, List
 
@@ -25,7 +26,7 @@ class Circuit:
     
     def __init__(self):
         # Componentes do circuito
-        self.counter = Counter("Contador_4040", bits=4)
+        self.counter = Counter("Contador_4040", bits=12)
         self.memory = FlipFlopD("Memoria_574", bits=2)
         self.multiplexer = Multiplexer("MUX_153")
         self.decoder = Decoder("Decodificador_139")
@@ -34,8 +35,8 @@ class Circuit:
         self.error_detector = ErrorDetector("Detector_Erro")
         
         # Contadores auxiliares
-        self.pointer_counter = Counter("Ponteiro", bits=4)  # Controla posição na sequência
-        self.level_counter = Counter("Nivel", bits=4)       # Controla o nível atual
+        self.pointer_counter = Counter("Ponteiro", bits=2)  # Controla posição na sequência
+        self.level_counter = Counter("Nivel", bits=2)       # Controla o nível atual
         
         # Estado do jogo
         self.clock_count = 0
@@ -53,109 +54,83 @@ class Circuit:
         self.mode = "IDLE"
         self.memory.reset()
         
-    def generate_sequence_value(self) -> Tuple[int, int]:
+    def store_in_memory(self):
         """
-        Gera um valor pseudo-aleatório da sequência usando o contador.
-        
-        Returns:
-            Tupla (bit0, bit1) representando uma cor
+        Armazena 8 bits (4 cores) do contador na memória (74HC574).
         """
-        # O contador opera continuamente
-        # O valor capturado depende do momento do clock
+        # Captura valor atual do contador (Q0-Q7)
         counter_value = self.counter.calculate_output([self.clock_count])
-        
-        # Usa os 2 bits menos significativos como valor da cor
-        bit0 = counter_value & 1
-        bit1 = (counter_value >> 1) & 1
-        
-        return (bit0, bit1)
-    
-    def store_in_memory(self, data: Tuple[int, int]):
-        """
-        Armazena um valor na memória (74HC574).
-        
-        Args:
-            data: Tupla (bit0, bit1) a ser armazenada
-        """
-        # Converte para valor único
-        value = (data[1] << 1) | data[0]
+        data_8bit = counter_value & 0xFF  # Pega apenas os 8 bits menos significativos
         
         # Armazena na borda de subida do clock (clock_edge = 1)
-        self.memory.calculate_output([value, 1])
+        self.memory.calculate_output([data_8bit, 1])
     
-    def get_memory_value(self) -> Tuple[int, int]:
+    def get_memory_value(self) -> int:
         """
-        Recupera o valor armazenado na memória.
+        Recupera o valor de 8 bits armazenado na memória.
         
         Returns:
-            Tupla (bit0, bit1)
+            Inteiro de 8 bits
         """
-        value = self.memory.stored_value
-        bit0 = value & 1
-        bit1 = (value >> 1) & 1
-        return (bit0, bit1)
+        return self.memory.stored_value
     
     def compare_pointer_level(self) -> Dict[str, int]:
         """
         Compara o ponteiro atual com o nível.
-        Determina se o sistema está exibindo a sequência ou aguardando resposta.
         
         Returns:
-            Dict com resultados da comparação
+            Dict com resultados da comparação (A>B, A=B, A<B)
         """
-        # Converte para formato de 4 bits (preenchido com zeros)
-        pointer_bits = [(self.pointer >> i) & 1 for i in range(4)]
-        level_bits = [(self.level >> i) & 1 for i in range(4)]
+        # Obtém valor atual dos contadores
+        pointer_val = self.pointer_counter.calculate_output([self.pointer])
+        level_val = self.level_counter.calculate_output([self.level])
+        
+        # Converte para bits (MSB primeiro para o Comparador)
+        pointer_bits = [(pointer_val >> i) & 1 for i in range(3, -1, -1)]
+        level_bits = [(level_val >> i) & 1 for i in range(3, -1, -1)]
         
         inputs = pointer_bits + level_bits
         return self.comparator.calculate_output(inputs)
     
-    def select_data_source(self, memory_data: Tuple[int, int], 
-                          button_data: Tuple[int, int]) -> Tuple[int, int]:
+    def get_expected_color(self) -> Tuple[int, int]:
         """
-        Multiplexador: seleciona entre dados da memória ou do jogador.
+        Multiplexador: Seleciona a cor esperada da memória baseada no ponteiro.
         
-        Args:
-            memory_data: Dados da memória (bit0, bit1)
-            button_data: Dados do botão pressionado (bit0, bit1)
-            
         Returns:
-            Dados selecionados (bit0, bit1)
+            Tupla (bit0, bit1) da cor esperada
         """
-        comparison = self.compare_pointer_level()
+        mem_val = self.memory.stored_value
+        pointer_val = self.pointer_counter.calculate_output([self.pointer])
         
-        # Se pointer < level: ainda exibindo sequência → usa memória
-        # Se pointer >= level: aguardando resposta → usa botão
+        # Bits de seleção vêm do ponteiro (A=Q0, B=Q1)
+        sel_a = pointer_val & 1
+        sel_b = (pointer_val >> 1) & 1
         
-        if comparison['A<B'] == 1:
-            # Ponteiro < Nível → modo EXIBIÇÃO
-            self.mode = "SHOWING"
-            select_bits = (0, 0)  # Seleciona entrada I0 (memória)
-        else:
-            # Ponteiro >= Nível → modo RESPOSTA
-            self.mode = "WAITING"
-            select_bits = (1, 0)  # Seleciona entrada I1 (botão)
-        
-        # Monta entradas do multiplexador: [I0, I1, I2, I3, S0, S1]
-        # I0 = memória, I1 = botão, I2 e I3 não usados
-        mux_inputs = [
-            memory_data[0],  # I0_bit0 (memória)
-            button_data[0],  # I1_bit0 (botão)
-            0,               # I2 (não usado)
-            0,               # I3 (não usado)
-            select_bits[0],  # S0
-            select_bits[1]   # S1
+        # MUX 1 (Bit 0 das cores) - Conectado a Q0, Q2, Q4, Q6 da memória
+        # Entradas: 1C0=Q0, 1C1=Q2, 1C2=Q4, 1C3=Q6
+        mux1_inputs = [
+            (mem_val >> 0) & 1,
+            (mem_val >> 2) & 1,
+            (mem_val >> 4) & 1,
+            (mem_val >> 6) & 1,
+            sel_a,
+            sel_b
         ]
+        bit0 = self.multiplexer.calculate_output(mux1_inputs)
         
-        # Para bit 0
-        selected_bit0 = self.multiplexer.calculate_output(mux_inputs)
+        # MUX 2 (Bit 1 das cores) - Conectado a Q1, Q3, Q5, Q7 da memória
+        # Entradas: 2C0=Q1, 2C1=Q3, 2C2=Q5, 2C3=Q7
+        mux2_inputs = [
+            (mem_val >> 1) & 1,
+            (mem_val >> 3) & 1,
+            (mem_val >> 5) & 1,
+            (mem_val >> 7) & 1,
+            sel_a,
+            sel_b
+        ]
+        bit1 = self.multiplexer.calculate_output(mux2_inputs)
         
-        # Para bit 1 (usa segundo multiplexador implícito)
-        mux_inputs[0] = memory_data[1]
-        mux_inputs[1] = button_data[1]
-        selected_bit1 = self.multiplexer.calculate_output(mux_inputs)
-        
-        return (selected_bit0, selected_bit1)
+        return (bit0, bit1)
     
     def decode_to_led(self, data: Tuple[int, int]) -> Tuple[str, Tuple[int, int, int, int]]:
         """
@@ -186,11 +161,11 @@ class Circuit:
         # Codifica o botão pressionado
         button_code = self.diode_encoder.calculate_output(button_pressed)
         
-        # Recupera o valor esperado da memória
-        memory_code = self.get_memory_value()
+        # Recupera o valor esperado (saída do MUX)
+        expected_code = self.get_expected_color()
         
-        # Detecta erro
-        error_inputs = [memory_code[0], memory_code[1], button_code[0], button_code[1]]
+        # Detecta erro (XOR entre esperado e botão)
+        error_inputs = [expected_code[0], expected_code[1], button_code[0], button_code[1]]
         error = self.error_detector.calculate_output(error_inputs)
         
         if error == 1:
@@ -206,8 +181,8 @@ class Circuit:
         Args:
             inputs: Dicionário com:
                 - 'button_pressed': Lista [BTN0, BTN1, BTN2, BTN3]
-                - 'clock_pulse': Bool indicando se há pulso de clock
-                - 'store_sequence': Bool indicando se deve armazenar novo valor
+                - 'clock_pulse': Bool indicando se há pulso de clock no contador principal
+                - 'store_sequence': Bool indicando se deve armazenar novo valor na memória
                 
         Returns:
             Dicionário com estado completo do circuito
@@ -216,18 +191,15 @@ class Circuit:
         clock_pulse = inputs.get('clock_pulse', False)
         store_sequence = inputs.get('store_sequence', False)
         
-        # Se há pulso de clock, incrementa contador
+        # Se há pulso de clock, incrementa contador principal
         if clock_pulse:
             self.clock_count += 1
         
-        # Gera valor pseudo-aleatório do contador
-        sequence_value = self.generate_sequence_value()
-        
-        # Se solicitado, armazena na memória
+        # Se solicitado, armazena na memória (captura 8 bits do contador)
         if store_sequence:
-            self.store_in_memory(sequence_value)
+            self.store_in_memory()
         
-        # Recupera valor da memória
+        # Recupera valor da memória (apenas para debug/display)
         memory_value = self.get_memory_value()
         
         # Codifica botão pressionado
@@ -236,45 +208,65 @@ class Circuit:
         # Compara ponteiro com nível
         comparison = self.compare_pointer_level()
         
-        # Multiplexador seleciona fonte de dados
-        selected_data = self.select_data_source(memory_value, button_code)
+        # Verifica sinal FIM_SEQ (A >= B)
+        # Se o ponteiro alcançou o nível, completou a sequência
+        fim_seq = comparison['A>B'] or comparison['A=B']
         
-        # Decodifica para LED
-        led_color, led_states = self.decode_to_led(selected_data)
+        # Multiplexador seleciona cor esperada baseada no ponteiro
+        expected_color = self.get_expected_color()
         
-        # Verifica resposta (apenas no modo WAITING)
-        if self.mode == "WAITING" and any(button_pressed):
+        # Decodifica para LED (mostra a cor esperada)
+        led_color, led_states = self.decode_to_led(expected_color)
+        
+        # Lógica de Jogo (Simplificada para simulação)
+        # Na prática, o hardware reage instantaneamente. Aqui simulamos passos.
+        
+        status = "OK"
+        if self.game_over:
+            status = "GAME_OVER"
+        elif any(button_pressed):
+            # Se botão pressionado, verifica erro
             correct = self.check_player_answer(button_pressed)
             if not correct:
                 status = "GAME_OVER"
             else:
                 status = "CORRECT"
-                # Avança ponteiro
+                # Avança ponteiro (simulação do clock do jogador)
                 self.pointer += 1
                 
-                # Se completou o nível, avança
-                if self.pointer >= self.level:
-                    self.level += 1
-                    self.pointer = 0
-                    status = "LEVEL_UP"
-        else:
-            status = "OK"
+                # RECALCULA ESTADO APÓS AVANÇO DO PONTEIRO
+                # O hardware atualiza o comparador imediatamente
+                comparison = self.compare_pointer_level()
+                fim_seq = comparison['A>B'] or comparison['A=B']
+        
+        # Se FIM_SEQ (Ponteiro >= Nível), reseta ponteiro (simulação)
+        if fim_seq:
+             # Na prática, FIM_SEQ reseta o ponteiro.
+             # Se estávamos jogando e chegamos ao fim, passamos de nível?
+             # O hardware não tem "lógica de jogo" complexa, apenas contadores.
+             # Vamos assumir que se completou a sequência sem erro, avança nível.
+             if status == "CORRECT": # Se chegou aqui sem erro APÓS uma jogada
+                 self.level += 1
+                 self.pointer = 0
+                 status = "LEVEL_UP"
+             elif status == "OK":
+                 # Apenas exibição ou estado ocioso, não avança nível
+                 pass
         
         # Monta resultado
         result = {
             'clock_count': self.clock_count,
             'pointer': self.pointer,
             'level': self.level,
-            'mode': self.mode,
-            'sequence_value': sequence_value,
             'memory_value': memory_value,
             'button_code': button_code,
             'comparison': comparison,
-            'selected_data': selected_data,
+            'expected_color': expected_color,
             'led_color': led_color,
             'led_states': led_states,
             'game_over': self.game_over,
-            'status': status
+            'status': status,
+            'fim_seq': fim_seq
         }
         
         return result
@@ -310,24 +302,21 @@ def demonstrate_circuit():
     
     circuit = Circuit()
     
-    # Cenário 1: Gerar e armazenar sequência
-    print("→ Cenário 1: Gerando sequência inicial")
+    # Cenário 1: Gerar e armazenar sequência (8 bits / 4 cores)
+    print("→ Cenário 1: Gerando sequência inicial (4 passos)")
     result = circuit.simulate({
         'button_pressed': [0, 0, 0, 0],
         'clock_pulse': True,
         'store_sequence': True
     })
-    print(f"  Valor gerado: {result['sequence_value']}")
-    print(f"  Armazenado na memória: {result['memory_value']}")
-    print(f"  LED aceso: {result['led_color']}")
+    print(f"  Armazenado na memória (8 bits): {bin(result['memory_value'])}")
+    print(f"  Cor esperada no passo 0: {result['led_color']}")
     
-    # Cenário 2: Jogador pressiona botão correto
-    print("\n→ Cenário 2: Jogador responde corretamente")
-    circuit.pointer = circuit.level  # Simula que já exibiu a sequência
-    
-    # Descobre qual botão pressionar baseado na memória
-    mem_value = circuit.get_memory_value()
-    button_index = (mem_value[1] << 1) | mem_value[0]
+    # Cenário 2: Jogador responde corretamente ao passo 0
+    print("\n→ Cenário 2: Jogador responde corretamente ao passo 0")
+    # O ponteiro está em 0. A cor esperada é a do passo 0.
+    expected = result['expected_color']
+    button_index = (expected[1] << 1) | expected[0]
     buttons = [0, 0, 0, 0]
     buttons[button_index] = 1
     
@@ -341,11 +330,11 @@ def demonstrate_circuit():
     
     # Cenário 3: Jogador erra
     print("\n→ Cenário 3: Jogador erra (Game Over)")
+    # Reseta e gera nova sequência
     circuit.reset()
     circuit.simulate({'clock_pulse': True, 'store_sequence': True})
-    circuit.pointer = circuit.level
     
-    # Pressiona botão errado
+    # Tenta adivinhar (chute)
     wrong_buttons = [1, 0, 0, 0] if button_index != 0 else [0, 1, 0, 0]
     result = circuit.simulate({
         'button_pressed': wrong_buttons,

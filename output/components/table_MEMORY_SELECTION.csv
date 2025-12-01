@@ -1,0 +1,5 @@
+Ponteiro,BA,Memoria_Q0,Memoria_Q1,Memoria_Q2,Memoria_Q3,Memoria_Q4,Memoria_Q5,Memoria_Q6,Memoria_Q7,MUX_A,MUX_B
+0,00,1,0,1,1,0,1,0,0,1,0
+1,01,1,0,1,1,0,1,0,0,1,1
+2,10,1,0,1,1,0,1,0,0,0,1
+3,11,1,0,1,1,0,1,0,0,0,0

@@ -8,17 +8,20 @@ import os
 from typing import List, Dict, Any, Callable
 from itertools import product
 from components.logic_gates import *
+from components.ci import *
 
 
 def ensure_output_dir():
-    """Garante que o diretório output/ existe."""
-    os.makedirs('output', exist_ok=True)
+    """Garante que os diretórios output/components/basic, output/components e output/flows existem."""
+    os.makedirs('output/components/basic', exist_ok=True)
+    os.makedirs('output/flows', exist_ok=True)
 
 
 def generate_component_table(component_class, num_inputs: int, 
                             input_names: List[str], 
                             output_name: str,
-                            filename: str) -> List[Dict[str, Any]]:
+                            filename: str,
+                            is_basic: bool = False) -> List[Dict[str, Any]]:
     """
     Gera tabela-verdade para um componente individual.
     
@@ -28,6 +31,7 @@ def generate_component_table(component_class, num_inputs: int,
         input_names: Lista com nomes das entradas
         output_name: Nome da saída
         filename: Nome do arquivo CSV (sem extensão)
+        is_basic: Se True, salva em output/components/basic/, senão em output/components/
         
     Returns:
         Lista de dicionários representando cada linha da tabela
@@ -60,8 +64,9 @@ def generate_component_table(component_class, num_inputs: int,
         
         table.append(row)
     
-    # Salva em CSV
-    filepath = f"output/{filename}.csv"
+    # Salva em CSV no diretório apropriado
+    subdir = 'components/basic/' if is_basic else 'components/'
+    filepath = f"output/{subdir}{filename}.csv"
     with open(filepath, 'w', newline='', encoding='utf-8') as csvfile:
         if table:
             writer = csv.DictWriter(csvfile, fieldnames=table[0].keys())
@@ -79,7 +84,8 @@ def generate_and_gate_table():
         num_inputs=2,
         input_names=['A', 'B'],
         output_name='Saída',
-        filename='table_AND_GATE'
+        filename='table_AND_GATE',
+        is_basic=True
     )
 
 
@@ -90,7 +96,8 @@ def generate_or_gate_table():
         num_inputs=2,
         input_names=['A', 'B'],
         output_name='Saída',
-        filename='table_OR_GATE'
+        filename='table_OR_GATE',
+        is_basic=True
     )
 
 
@@ -101,7 +108,8 @@ def generate_not_gate_table():
         num_inputs=1,
         input_names=['A'],
         output_name='Saída',
-        filename='table_NOT_GATE'
+        filename='table_NOT_GATE',
+        is_basic=True
     )
 
 
@@ -112,36 +120,56 @@ def generate_xor_gate_table():
         num_inputs=2,
         input_names=['A', 'B'],
         output_name='Saída',
-        filename='table_XOR_GATE'
+        filename='table_XOR_GATE',
+        is_basic=True
     )
 
 
 def generate_multiplexer_table():
     """
-    Gera tabela-verdade do Multiplexador 4-para-1.
-    Mostra todas as combinações de entradas e seleção.
+    Gera tabela-verdade do Multiplexador DUAL 4-para-1 (74HC153).
+    
+    Pinos do CI 74HC153 (dois multiplexadores no mesmo CI):
+    - Multiplexador 1: 1C0 a 1C3 (entradas) → 1Y (saída)
+    - Multiplexador 2: 2C0 a 2C3 (entradas) → 2Y (saída)
+    - A, B: Entradas de seleção compartilhadas (A=S0, B=S1)
+    
+    A seleção funciona assim para ambos multiplexadores:
+    - BA = 00 → seleciona C0 (1C0 → 1Y e 2C0 → 2Y)
+    - BA = 01 → seleciona C1 (1C1 → 1Y e 2C1 → 2Y)
+    - BA = 10 → seleciona C2 (1C2 → 1Y e 2C2 → 2Y)
+    - BA = 11 → seleciona C3 (1C3 → 1Y e 2C3 → 2Y)
     """
     ensure_output_dir()
     
     mux = Multiplexer()
     table = []
     
-    # Gera todas as combinações: 4 entradas de dados + 2 de seleção = 6 bits
-    for combination in product([0, 1], repeat=6):
-        i0, i1, i2, i3, s0, s1 = combination
+    # Gera todas as combinações: 8 entradas (4 por mux) + 2 de seleção = 10 bits
+    for combination in product([0, 1], repeat=10):
+        x1_0, x1_1, x1_2, x1_3, x2_0, x2_1, x2_2, x2_3, s0, s1 = combination
+        
+        # Calcula as saídas de ambos multiplexadores
+        output_1y = mux.calculate_output([x1_0, x1_1, x1_2, x1_3, s0, s1])
+        output_2y = mux.calculate_output([x2_0, x2_1, x2_2, x2_3, s0, s1])
         
         row = {
-            'I0': i0,
-            'I1': i1,
-            'I2': i2,
-            'I3': i3,
-            'S0': s0,
-            'S1': s1,
-            'Saída': mux.calculate_output(list(combination))
+            'MEM0': x1_0,
+            'MEM2': x1_1,
+            'MEM4': x1_2,
+            'MEM6': x1_3,
+            'MEM1': x2_0,
+            'MEM3': x2_1,
+            'MEM5': x2_2,
+            'MEM7': x2_3,
+            'Sel_A': s0,
+            'Sel_B': s1,
+            'MUX_A': output_1y,
+            'MUX_B': output_2y
         }
         table.append(row)
     
-    filepath = 'output/table_MULTIPLEXER_4_TO_1.csv'
+    filepath = 'output/components/table_MULTIPLEXER_4_TO_1.csv'
     with open(filepath, 'w', newline='', encoding='utf-8') as csvfile:
         writer = csv.DictWriter(csvfile, fieldnames=table[0].keys())
         writer.writeheader()
@@ -153,8 +181,21 @@ def generate_multiplexer_table():
 
 def generate_decoder_table():
     """
-    Gera tabela-verdade do Decodificador 2-para-4.
-    Inclui mapeamento para cores dos LEDs.
+    Gera tabela-verdade do Decodificador 2-para-4 (74HC139).
+    
+    Pinos do CI 74HC139:
+    - A, B: Entradas de seleção (A=Bit0, B=Bit1)
+    - Y0, Y1, Y2, Y3: Saídas active-low (nível baixo = ativada)
+    
+    Origem dos bits de entrada:
+    - BIT0 (A): Vem do pino Q0 do contador 74HC4040 ou LSB da saída do multiplexador
+    - BIT1 (B): Vem do pino Q1 do contador 74HC4040 ou MSB da saída do multiplexador
+    
+    Mapeamento de cores (conforme Tabela 1 do relatório):
+    - BA = 00 → Y0 ativa → LED Vermelho
+    - BA = 01 → Y1 ativa → LED Verde
+    - BA = 10 → Y2 ativa → LED Azul
+    - BA = 11 → Y3 ativa → LED Amarelo
     """
     ensure_output_dir()
     
@@ -167,8 +208,8 @@ def generate_decoder_table():
         led_color = decoder.get_active_led(list(combination))
         
         row = {
-            'A (Bit0)': a,
-            'B (Bit1)': b,
+            'MUX_A': a,
+            'MUX_B': b,
             'Y0': outputs[0],
             'Y1': outputs[1],
             'Y2': outputs[2],
@@ -177,7 +218,7 @@ def generate_decoder_table():
         }
         table.append(row)
     
-    filepath = 'output/table_DECODER_2_TO_4.csv'
+    filepath = 'output/components/table_DECODER_2_TO_4.csv'
     with open(filepath, 'w', newline='', encoding='utf-8') as csvfile:
         writer = csv.DictWriter(csvfile, fieldnames=table[0].keys())
         writer.writeheader()
@@ -189,7 +230,20 @@ def generate_decoder_table():
 
 def generate_comparator_table():
     """
-    Gera tabela-verdade do Comparador de 4 bits (simplificada para 2 bits).
+    Gera tabela-verdade do Comparador de Magnitude de 4 bits (74HC85).
+    
+    Pinos do CI 74HC85:
+    - A0-A3: Entrada A (ponteiro - saída do contador 74HC4040)
+    - B0-B3: Entrada B (nível - saída do contador CD4520)
+    - QA>B, QA=B, QA<B: Saídas de comparação
+    
+    Aplicação no circuito:
+    - A = Ponteiro (endereço atual da sequência)
+    - B = Nível (quantidade de cores na sequência)
+    - A < B → Modo EXIBIÇÃO (mostrando sequência da memória)
+    - A >= B → Modo RESPOSTA (aguardando entrada do jogador)
+    
+    Tabela simplificada usa valores decimais para facilitar visualização.
     """
     ensure_output_dir()
     
@@ -207,15 +261,15 @@ def generate_comparator_table():
             result = comp.calculate_output(inputs)
             
             row = {
-                'A (decimal)': a_val,
-                'B (decimal)': b_val,
-                'A>B': result['A>B'],
-                'A=B': result['A=B'],
-                'A<B': result['A<B']
+                'Ponteiro': a_val,
+                'Nivel': b_val,
+                'QA>B': result['A>B'],
+                'QA=B': result['A=B'],
+                'QA<B': result['A<B']
             }
             table.append(row)
     
-    filepath = 'output/table_COMPARATOR_4BIT.csv'
+    filepath = 'output/components/table_COMPARATOR_4BIT.csv'
     with open(filepath, 'w', newline='', encoding='utf-8') as csvfile:
         writer = csv.DictWriter(csvfile, fieldnames=table[0].keys())
         writer.writeheader()
@@ -227,8 +281,10 @@ def generate_comparator_table():
 
 def generate_diode_encoder_table():
     """
-    Gera tabela-verdade do Codificador de Diodos.
-    Mapeia botões para códigos binários.
+    Gera tabela-verdade do Codificador de Diodos (Matriz D1-D8).
+    
+    Mapeia botões para código binário de 2 bits.
+    Apenas um botão pode ser pressionado por vez.
     """
     ensure_output_dir()
     
@@ -245,29 +301,29 @@ def generate_diode_encoder_table():
         bit0, bit1 = encoder.calculate_output(buttons)
         
         row = {
-            'BTN0_Vermelho': buttons[0],
-            'BTN1_Verde': buttons[1],
-            'BTN2_Azul': buttons[2],
-            'BTN3_Amarelo': buttons[3],
-            'BIT0': bit0,
-            'BIT1': bit1,
+            'BTN_VERMELHO': buttons[0],
+            'BTN_VERDE': buttons[1],
+            'BTN_AZUL': buttons[2],
+            'BTN_AMARELO': buttons[3],
+            'BIT_0': bit0,
+            'BIT_1': bit1,
             'Cor': button_colors[i]
         }
         table.append(row)
     
     # Adiciona caso de nenhum botão pressionado
     row = {
-        'BTN0_Vermelho': 0,
-        'BTN1_Verde': 0,
-        'BTN2_Azul': 0,
-        'BTN3_Amarelo': 0,
-        'BIT0': 0,
-        'BIT1': 0,
+        'BTN_VERMELHO': 0,
+        'BTN_VERDE': 0,
+        'BTN_AZUL': 0,
+        'BTN_AMARELO': 0,
+        'BIT_0': 0,
+        'BIT_1': 0,
         'Cor': 'NENHUM'
     }
     table.append(row)
     
-    filepath = 'output/table_DIODE_ENCODER.csv'
+    filepath = 'output/components/table_DIODE_ENCODER.csv'
     with open(filepath, 'w', newline='', encoding='utf-8') as csvfile:
         writer = csv.DictWriter(csvfile, fieldnames=table[0].keys())
         writer.writeheader()
@@ -279,8 +335,10 @@ def generate_diode_encoder_table():
 
 def generate_error_detector_table():
     """
-    Gera tabela-verdade do Detector de Erro (XOR).
-    Compara memória com entrada do jogador.
+    Gera tabela-verdade do Detector de Erro (74HC86 XOR).
+    
+    Compara bit a bit: Saída do MUX vs Jogador.
+    ERROR = MUX_A XOR BIT_0 OR MUX_B XOR BIT_1
     """
     ensure_output_dir()
     
@@ -290,26 +348,147 @@ def generate_error_detector_table():
     colors = ['VERMELHO', 'VERDE', 'AZUL', 'AMARELO']
     
     for combination in product([0, 1], repeat=4):
-        mem_bit0, mem_bit1, btn_bit0, btn_bit1 = combination
+        mux_a, mux_b, bit0, bit1 = combination
         
-        mem_code = (mem_bit1 << 1) | mem_bit0
-        btn_code = (btn_bit1 << 1) | btn_bit0
+        mux_code = (mux_b << 1) | mux_a
+        btn_code = (bit1 << 1) | bit0
         
         error = detector.calculate_output(list(combination))
         
         row = {
-            'MEM_BIT0': mem_bit0,
-            'MEM_BIT1': mem_bit1,
-            'Cor_Esperada': colors[mem_code],
-            'BTN_BIT0': btn_bit0,
-            'BTN_BIT1': btn_bit1,
-            'Cor_Pressionada': colors[btn_code],
-            'ERRO': error,
-            'Status': 'GAME OVER' if error == 1 else 'ACERTO'
+            'MUX_A': mux_a,
+            'MUX_B': mux_b,
+            'Memoria': colors[mux_code],
+            'Jogador_BIT0': bit0,
+            'Jogador_BIT1': bit1,
+            'Jogador': colors[btn_code],
+            'Erro': error
         }
         table.append(row)
     
-    filepath = 'output/table_ERROR_DETECTOR.csv'
+    filepath = 'output/components/table_ERROR_DETECTOR.csv'
+    with open(filepath, 'w', newline='', encoding='utf-8') as csvfile:
+        writer = csv.DictWriter(csvfile, fieldnames=table[0].keys())
+        writer.writeheader()
+        writer.writerows(table)
+    
+    print(f"✓ Tabela gerada: {filepath}")
+    return table
+
+
+def generate_pointer_level_comparator_table():
+    """
+    Gera tabela-verdade da lógica Ponteiro/Nível/Comparador para controle do Multiplexador.
+    
+    Esta tabela mostra como o comparador 74HC85 determina qual fonte de dados
+    o multiplexador 74HC153 deve selecionar baseado na comparação entre:
+    - A (Ponteiro): Posição atual na sequência (0-3, apenas 2 bits)
+    - B (Nível): Tamanho da sequência (0-3, apenas 2 bits)
+    
+    Lógica:
+    - Ponteiro < Nível (QA<B=1) → Modo EXIBINDO → MUX seleciona MEMÓRIA (BA=00)
+    - Ponteiro >= Nível (QA<B=0) → Modo AGUARDANDO → MUX seleciona JOGADOR (BA=01)
+    """
+    ensure_output_dir()
+    
+    comp = Comparator()
+    table = []
+    
+    # Gera combinações de Ponteiro (0-3) e Nível (0-3) - apenas 2 bits cada
+    for ponteiro in range(4):
+        for nivel in range(4):
+            # Converte para 4 bits (preenchido com zeros)
+            a_bits = [(ponteiro >> i) & 1 for i in range(4)]
+            b_bits = [(nivel >> i) & 1 for i in range(4)]
+            
+            # Calcula comparação
+            inputs = a_bits + b_bits
+            result = comp.calculate_output(inputs)
+            
+            # Determina modo (apenas para referência)
+            if result['A<B'] == 1:
+                modo = 'EXIBINDO'
+            else:
+                modo = 'AGUARDANDO'
+            
+            # BA é controlado DIRETAMENTE pelo Ponteiro (Q0, Q1)
+            # Ponteiro 0 (00) -> BA=00
+            # Ponteiro 1 (01) -> BA=01
+            # Ponteiro 2 (10) -> BA=10
+            # Ponteiro 3 (11) -> BA=11
+            ba_val = ponteiro & 0x03
+            ba_str = f"{ba_val:02b}"
+            
+            row = {
+                'Ponteiro': ponteiro,
+                'Nivel': nivel,
+                'QA<B': result['A<B'],
+                'QA=B': result['A=B'],
+                'FIM_SEQ': result['A>B'],
+                'Modo': modo
+            }
+            table.append(row)
+    
+    filepath = 'output/components/table_POINTER_LEVEL_COMPARATOR.csv'
+    with open(filepath, 'w', newline='', encoding='utf-8') as csvfile:
+        writer = csv.DictWriter(csvfile, fieldnames=table[0].keys())
+        writer.writeheader()
+        writer.writerows(table)
+    
+    print(f"✓ Tabela gerada: {filepath}")
+    return table
+
+
+def generate_memory_selection_table():
+    """
+    Gera tabela mostrando como o Ponteiro seleciona bits da Memória via MUX.
+    
+    O MUX 74HC153 tem 2 seções (1 e 2):
+    - Seção 1 (MUX_A): Seleciona entre Q0, Q2, Q4, Q6 (bits pares)
+    - Seção 2 (MUX_B): Seleciona entre Q1, Q3, Q5, Q7 (bits ímpares)
+    - Seleção (A, B): Controlada pelos bits Q0, Q1 do Ponteiro
+    """
+    ensure_output_dir()
+    
+    table = []
+    
+    # Simula uma memória com valores fixos para demonstração
+    # Q0-Q7: 8 bits de memória
+    memoria_exemplo = [1, 0, 1, 1, 0, 1, 0, 0] # Exemplo arbitrário
+    
+    # Para cada valor possível do ponteiro (0-3)
+    for ponteiro in range(4):
+        # BA vem do ponteiro
+        ba_val = ponteiro
+        ba_str = f"{ba_val:02b}"
+        
+        # Lógica do MUX 74HC153 baseada no esquemático
+        # MUX A (1Y) seleciona bits pares: 0, 2, 4, 6
+        # MUX B (2Y) seleciona bits ímpares: 1, 3, 5, 7
+        
+        idx_a = ponteiro * 2      # 0, 2, 4, 6
+        idx_b = ponteiro * 2 + 1  # 1, 3, 5, 7
+        
+        mux_a = memoria_exemplo[idx_a]
+        mux_b = memoria_exemplo[idx_b]
+        
+        row = {
+            'Ponteiro': ponteiro,
+            'BA': ba_str,
+            'Memoria_Q0': memoria_exemplo[0],
+            'Memoria_Q1': memoria_exemplo[1],
+            'Memoria_Q2': memoria_exemplo[2],
+            'Memoria_Q3': memoria_exemplo[3],
+            'Memoria_Q4': memoria_exemplo[4],
+            'Memoria_Q5': memoria_exemplo[5],
+            'Memoria_Q6': memoria_exemplo[6],
+            'Memoria_Q7': memoria_exemplo[7],
+            'MUX_A': mux_a,
+            'MUX_B': mux_b
+        }
+        table.append(row)
+    
+    filepath = 'output/components/table_MEMORY_SELECTION.csv'
     with open(filepath, 'w', newline='', encoding='utf-8') as csvfile:
         writer = csv.DictWriter(csvfile, fieldnames=table[0].keys())
         writer.writeheader()
@@ -353,7 +532,7 @@ def generate_flow_table(sequence_name: str, input_vars: List[str],
         
         table.append(row)
     
-    filepath = f"output/{filename}.csv"
+    filepath = f"output/flows/{filename}.csv"
     with open(filepath, 'w', newline='', encoding='utf-8') as csvfile:
         if table:
             writer = csv.DictWriter(csvfile, fieldnames=table[0].keys())
@@ -364,56 +543,54 @@ def generate_flow_table(sequence_name: str, input_vars: List[str],
     return table
 
 
-def generate_player_to_multiplexer_flow():
+def generate_memory_selection_flow():
     """
-    Fluxo: Entrada do Jogador → Ponteiro → Nível (Comparação) → Multiplexador
+    Fluxo: Ponteiro → Seleção MUX → Leitura da Memória
     
     Este fluxo simula:
-    1. Jogador pressiona botão
-    2. Sistema verifica ponteiro atual
-    3. Compara com nível
-    4. Multiplexador seleciona fonte de dados apropriada
+    1. Ponteiro define endereço (BA)
+    2. MUX seleciona bits da memória correspondentes
     """
+    
+    # Simula memória fixa para o fluxo
+    memoria_exemplo = [1, 0, 1, 1, 0, 1, 0, 0]
     
     def flow_logic(inputs):
         """
-        inputs: [click_jogador, ponteiro_bit0, ponteiro_bit1, nivel_bit0, nivel_bit1]
+        inputs: [ponteiro_q0, ponteiro_q1, nivel_q0, nivel_q1]
         """
-        click = inputs[0]
-        ponteiro = (inputs[2] << 1) | inputs[1]  # Reconstrói ponteiro
-        nivel = (inputs[4] << 1) | inputs[3]      # Reconstrói nível
+        ponteiro = (inputs[1] << 1) | inputs[0]
+        nivel = (inputs[3] << 1) | inputs[2]
         
-        # Comparador: verifica se ponteiro < nivel (ainda exibindo sequência)
-        # ou ponteiro >= nivel (aguardando resposta do jogador)
-        modo_exibicao = 1 if ponteiro < nivel else 0
-        modo_resposta = 1 if ponteiro >= nivel else 0
+        # Comparador apenas define o modo, não controla o MUX
+        modo = 'EXIBINDO' if ponteiro < nivel else 'AGUARDANDO'
         
-        # Multiplexador: seleciona fonte
-        # Se modo_exibicao=1 → seleciona memória (dados gravados)
-        # Se modo_resposta=1 → seleciona entrada do jogador
+        # MUX controlado pelo Ponteiro
+        # Ponteiro Q0 -> MUX A (S0)
+        # Ponteiro Q1 -> MUX B (S1)
         
-        if modo_exibicao:
-            fonte = 'MEMORIA'
-            mux_select = 0
-        else:
-            fonte = 'JOGADOR'
-            mux_select = 1
+        idx_a = (ponteiro * 2) % 8
+        idx_b = (ponteiro * 2 + 1) % 8
+        
+        mux_a = memoria_exemplo[idx_a]
+        mux_b = memoria_exemplo[idx_b]
         
         return {
-            'Ponteiro': ponteiro,
-            'Nivel': nivel,
-            'Modo_Exibicao': modo_exibicao,
-            'Modo_Resposta': modo_resposta,
-            'MUX_Select': mux_select,
-            'Fonte_Dados': fonte
+            'B_Ponteiro': ponteiro,
+            'B_Nivel': nivel,
+            'B_Modo': modo,
+            'C_Sel_A': inputs[0],
+            'C_Sel_B': inputs[1],
+            'C_MUX_A': mux_a,
+            'C_MUX_B': mux_b
         }
     
     return generate_flow_table(
-        sequence_name='Jogador → Ponteiro → Nível → Multiplexador',
-        input_vars=['Click_Jogador', 'Ponteiro_Bit0', 'Ponteiro_Bit1', 
-                   'Nivel_Bit0', 'Nivel_Bit1'],
+        sequence_name='Fluxo de Seleção de Memória',
+        input_vars=['B_PONTEIRO_Q0', 'B_PONTEIRO_Q1', 
+                   'B_NIVEL_Q0', 'B_NIVEL_Q1'],
         flow_function=flow_logic,
-        filename='flow_JOGADOR_TO_MULTIPLEXER'
+        filename='flow_MEMORY_SELECTION'
     )
 
 
@@ -422,58 +599,71 @@ def generate_complete_game_flow():
     Fluxo completo do jogo: desde o click até a validação.
     
     Sequência:
-    1. Jogador clica em botão
-    2. Botão é codificado em 2 bits
-    3. Comparador verifica se é hora de responder
-    4. Multiplexador seleciona fonte (memória ou jogador)
-    5. Detector de erro valida a resposta
+    1. Jogador clica em botão -> Codificado em 2 bits (Jogador_BIT0/1)
+    2. Ponteiro seleciona endereço da memória via MUX -> MUX_A/B
+    3. Comparador verifica modo (Exibindo/Aguardando)
+    4. Detector de erro compara MUX_A/B com Jogador_BIT0/1 (via XOR)
+    
+    Nota: Ponteiro e Nível usam apenas 2 bits (Q0 e Q1), valores de 0 a 3.
     """
+    
+    # Simula memória fixa para o fluxo (8 bits)
+    memoria_exemplo = [1, 0, 1, 1, 0, 1, 0, 0]
     
     def complete_flow(inputs):
         """
-        inputs: [btn0, btn1, btn2, btn3, mem_bit0, mem_bit1, ponteiro, nivel]
+        inputs: [btn0, btn1, btn2, btn3, ponteiro_q0, ponteiro_q1, nivel_q0, nivel_q1]
         """
         # Codifica o botão pressionado
         encoder = DiodeEncoder()
         btn_bits = encoder.calculate_output(inputs[0:4])
         
-        ponteiro = inputs[6]
-        nivel = inputs[7]
+        # Reconstrói ponteiro e nível de 2 bits
+        ponteiro = (inputs[5] << 1) | inputs[4]
+        nivel = (inputs[7] << 1) | inputs[6]
         
-        # Determina o modo
-        if ponteiro < nivel:
-            modo = 'EXIBICAO'
-            dados_selecionados = (inputs[4], inputs[5])  # Memória
-        else:
-            modo = 'RESPOSTA'
-            dados_selecionados = btn_bits  # Jogador
+        # MUX seleciona bits da memória baseado no ponteiro
+        idx_a = (ponteiro * 2) % 8
+        idx_b = (ponteiro * 2 + 1) % 8
+        mux_a = memoria_exemplo[idx_a]
+        mux_b = memoria_exemplo[idx_b]
         
-        # Detecta erro (apenas no modo resposta)
-        if modo == 'RESPOSTA':
-            detector = ErrorDetector()
-            error_inputs = [inputs[4], inputs[5], btn_bits[0], btn_bits[1]]
-            erro = detector.calculate_output(error_inputs)
-            status = 'GAME_OVER' if erro else 'ACERTO'
+        # Decodifica para LED (Seção D)
+        decoder = Decoder()
+        # Decoder inputs: A=MUX_A, B=MUX_B
+        led_ativo = decoder.get_active_led([mux_a, mux_b])
+        
+        # Determina o modo (apenas para status)
+        modo = 'EXIBINDO' if ponteiro < nivel else 'AGUARDANDO'
+        
+        # Detecta erro: Comparação XOR entre MUX (Memória) e Jogador
+        detector = ErrorDetector()
+        error_inputs = [mux_a, mux_b, btn_bits[0], btn_bits[1]]
+        erro = detector.calculate_output(error_inputs)
+        
+        if modo == 'AGUARDANDO':
+            estado = 'ERRO' if erro else 'ACERTO'
         else:
-            erro = 0
-            status = 'AGUARDANDO'
+            estado = 'AGUARDANDO'
         
         return {
-            'BTN_Bit0': btn_bits[0],
-            'BTN_Bit1': btn_bits[1],
-            'Ponteiro': ponteiro,
-            'Nivel': nivel,
-            'Modo': modo,
-            'Dados_Bit0': dados_selecionados[0],
-            'Dados_Bit1': dados_selecionados[1],
-            'ERRO': erro,
-            'Status': status
+            'B_Ponteiro': ponteiro,
+            'B_Nivel': nivel,
+            'E_BIT0': btn_bits[0],
+            'E_BIT1': btn_bits[1],
+            'B_Modo': modo,
+            'C_MUX_A': mux_a,
+            'C_MUX_B': mux_b,
+            'D_LED': led_ativo,
+            'F_Erro': erro,
+            'F_Estado': estado
         }
     
     return generate_flow_table(
         sequence_name='Fluxo Completo do Jogo',
-        input_vars=['BTN0', 'BTN1', 'BTN2', 'BTN3', 'MEM_Bit0', 'MEM_Bit1', 
-                   'Ponteiro', 'Nivel'],
+        input_vars=['E_BTN_VERMELHO', 'E_BTN_VERDE', 'E_BTN_AZUL', 'E_BTN_AMARELO', 
+                   'B_PONTEIRO_Q0', 'B_PONTEIRO_Q1', 
+                   'B_NIVEL_Q0', 'B_NIVEL_Q1'],
         flow_function=complete_flow,
         filename='flow_COMPLETE_GAME'
     )
@@ -498,8 +688,12 @@ def generate_all_tables():
     generate_diode_encoder_table()
     generate_error_detector_table()
     
+    print("\n→ Lógica de Controle:")
+    generate_pointer_level_comparator_table()
+    generate_memory_selection_table()
+    
     print("\n→ Fluxos Lógicos:")
-    generate_player_to_multiplexer_flow()
+    generate_memory_selection_flow()
     generate_complete_game_flow()
     
     print("\n" + "="*60)

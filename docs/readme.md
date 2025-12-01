@@ -84,7 +84,7 @@ Ao executar `python main.py`, você terá acesso a:
 
 | Arquivo | Descrição | Linhas |
 |---------|-----------|--------|
-| `table_MULTIPLEXER_4_TO_1.csv` | Multiplexador 74HC153 | 64 |
+| `table_MULTIPLEXER_4_TO_1.csv` | Multiplexador DUAL 74HC153 (2 MUX x 4 entradas cada) | 1024 |
 | `table_DECODER_2_TO_4.csv` | Decodificador 74HC139 (com cores) | 4 |
 | `table_COMPARATOR_4BIT.csv` | Comparador 74HC85 | 16 |
 | `table_DIODE_ENCODER.csv` | Codificador de botões | 5 |
@@ -94,10 +94,10 @@ Ao executar `python main.py`, você terá acesso a:
 
 | Arquivo | Descrição | Variáveis |
 |---------|-----------|-----------|
-| `flow_JOGADOR_TO_MULTIPLEXER.csv` | Jogador → Ponteiro → Nível → MUX | 5 entradas + 6 saídas |
+| `flow_MEMORY_SELECTION.csv` | Ponteiro → Seleção de Endereço → Leitura da Memória | 4 entradas + 4 saídas |
 | `flow_COMPLETE_GAME.csv` | Fluxo completo do jogo | 8 entradas + 8 saídas |
 
-**Exemplo de linha do `flow_JOGADOR_TO_MULTIPLEXER.csv`:**
+**Exemplo de linha do `flow_MEMORY_SELECTION.csv`:**
 ```csv
 Click_Jogador,Ponteiro_Bit0,Ponteiro_Bit1,Nivel_Bit0,Nivel_Bit1,Ponteiro,Nivel,Modo_Exibicao,Modo_Resposta,MUX_Select,Fonte_Dados
 0,0,1,0,1,2,2,0,1,1,JOGADOR
@@ -119,9 +119,11 @@ Click_Jogador,Ponteiro_Bit0,Ponteiro_Bit1,Nivel_Bit0,Nivel_Bit1,Ponteiro,Nivel,M
 - **Saída**: Valor armazenado (persiste até novo clock)
 
 ### Classe: `Multiplexer` (74HC153)
-- **Função**: Seleciona entre memória ou entrada do jogador
-- **Método principal**: `calculate_output([I0, I1, I2, I3, S0, S1])`
+- **Função**: Multiplexador DUAL - seleciona entre memória ou entrada do jogador
+- **Estrutura**: 2 multiplexadores independentes no mesmo CI (MUX1 e MUX2)
+- **Método principal**: `calculate_output([C0, C1, C2, C3, S0, S1])`
 - **Saída**: Entrada selecionada baseada em S1S0
+- **Nota**: Método reutilizável para ambos multiplexadores (1Y e 2Y)
 
 ### Classe: `Decoder` (74HC139)
 - **Função**: Converte código binário em cor (LED)

@@ -1,4 +1,4 @@
-A (decimal),B (decimal),A>B,A=B,A<B
+Ponteiro,Nivel,QA>B,QA=B,QA<B
 0,0,0,1,0
 0,1,0,0,1
 0,2,0,0,1

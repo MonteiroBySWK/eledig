@@ -2,13 +2,17 @@ from .logic_gates import (
     AND,
     OR,
     NOT,
-    XOR,
+    XOR
+)
+
+from .ci import (
     Counter,
     Multiplexer,
     Decoder,
     Comparator,
     FlipFlopD,
-    DiodeEncoder
+    DiodeEncoder,
+    ErrorDetector
 )
 
 __all__ = [
@@ -21,5 +25,6 @@ __all__ = [
     'Decoder',
     'Comparator',
     'FlipFlopD',
-    'DiodeEncoder'
+    'DiodeEncoder',
+    'ErrorDetector'
 ]
