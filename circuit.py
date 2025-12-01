@@ -252,16 +252,27 @@ class Circuit:
         # Se FIM_SEQ (Ponteiro >= Nível), reseta ponteiro e avança nível
         if fim_seq and status == "CORRECT":
             # Completou a sequência sem erro, avança nível
-            self.level += 1
-            self.pointer = 0
-            status = "LEVEL_UP"
-            self.mode = "IDLE"
+            if self.level >= 3:
+                status = "VICTORY"
+                self.game_over = True
+                self.mode = "VICTORY"
+            else:
+                self.level += 1
+                self.pointer = 0
+                status = "LEVEL_UP"
+                self.mode = "IDLE"
         elif fim_seq and status == "OK":
             # Fase de exibição completa, aguarda resposta do jogador
             self.mode = "WAITING"
         elif comparison['A<B']:
             # Ainda na fase de exibição
             self.mode = "SHOWING"
+            
+        # Garante que ponteiro e nível respeitem 2 bits (0-3)
+        self.pointer &= 0x03
+        # O nível não deve ser mascarado aqui se quisermos detectar vitória acima de 3,
+        # mas como tratamos a vitória antes, podemos manter seguro.
+        # Se não for vitória, level <= 3.
         
         # Monta resultado
         result = {
