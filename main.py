@@ -6,6 +6,8 @@ Ponto de entrada principal do projeto
 import sys
 import time
 import os
+import tty
+import termios
 from typing import Dict, List, Any
 
 from rich.console import Console
@@ -69,7 +71,29 @@ class GeniusTUI:
         self.logs: List[str] = []
         self.last_action_result: Dict = {}
         self.running = True
-        self.log("Sistema inicializado. Aguardando comando.")
+        self.menu_state = "main"  # main, autorun_select
+        
+        self.main_menu_options = [
+            ("Gerar Sequência", "1"),
+            ("Avançar Ponteiro", "2"),
+            ("Botão VERMELHO", "R"),
+            ("Botão VERDE", "G"),
+            ("Botão AZUL", "B"),
+            ("Botão AMARELO", "Y"),
+            ("Resetar", "0"),
+            ("Auto Run", "A"),
+            ("Tabelas", "T"),
+            ("Sair", "Q")
+        ]
+        
+        self.autorun_menu_options = [
+            ("Demo (Assistir)", "DEMO"),
+            ("Treino (Jogar)", "TREINO"),
+            ("Voltar", "BACK")
+        ]
+        
+        self.selected_option = 0
+        self.log("Sistema inicializado. Use as setas para navegar.")
 
     def log(self, message: str, level: str = "info"):
         """Adiciona uma mensagem ao log do sistema."""
@@ -98,7 +122,7 @@ class GeniusTUI:
         table.add_column("Valor", justify="right")
         
         # Estado Geral
-        mode_color = "green" if self.circuit.mode == "IDLE" else "yellow"
+        mode_color = "green" if self.circuit.mode == "IDLE" else "yellow" if self.circuit.mode == "SHOWING" else "cyan" if self.circuit.mode == "WAITING" else "red"
         table.add_row("Modo de Operação", f"[{mode_color}]{self.circuit.mode}[/]")
         table.add_row("Game Over", f"[{'red' if self.circuit.game_over else 'green'}]{self.circuit.game_over}[/]")
         table.add_row("", "") # Spacer
@@ -112,32 +136,47 @@ class GeniusTUI:
         
         # Comparador
         comp = self.circuit.compare_pointer_level()
-        comp_status = "A < B (Exibindo)" if comp['A<B'] else "A >= B (Aguardando)"
+        if comp['A<B']:
+            comp_status = "[yellow]A < B (Exibindo)[/]"
+        elif comp['A=B']:
+            comp_status = "[cyan]A = B (Fim Sequência)[/]"
+        else:
+            comp_status = "[green]A > B (Aguardando)[/]"
+        
         table.add_row("[bold]Comparador (74HC85)[/]", "")
         table.add_row("Status (Ponteiro vs Nível)", comp_status)
+        table.add_row("A>B", str(comp['A>B']))
+        table.add_row("A=B", str(comp['A=B']))
+        table.add_row("A<B", str(comp['A<B']))
         table.add_row("", "") # Spacer
 
-        # Sinais Adicionais
+        # Sinais Lógicos
         table.add_row("[bold]Sinais Lógicos[/]", "")
         
         # MUX Output
         expected = self.circuit.get_expected_color()
         mux_val = f"{expected[1]}{expected[0]}"
-        table.add_row("MUX (74HC153) Out", f"{mux_val}b")
+        color_names = {(0,0): 'VERMELHO', (1,0): 'VERDE', (0,1): 'AZUL', (1,1): 'AMARELO'}
+        color_name = color_names.get(expected, 'UNK')
+        table.add_row("MUX (74HC153) Out", f"{mux_val}b ({color_name})")
         
         # Decoder Output
         led_color = self.last_action_result.get('led_color', 'OFF')
-        table.add_row("Decoder (74HC139)", led_color)
+        led_style = {'VERMELHO': 'red', 'VERDE': 'green', 'AZUL': 'blue', 'AMARELO': 'yellow'}.get(led_color, 'white')
+        table.add_row("Decoder (74HC139)", f"[{led_style}]{led_color}[/]")
         
         # Error Detector
-        err = self.last_action_result.get('error_detected', '-')
-        err_str = "ERRO" if err == 1 else "OK" if err == 0 else "-"
+        err = self.last_action_result.get('error_detected', 0)
+        err_str = "ERRO" if err == 1 else "OK"
         err_style = "red" if err == 1 else "green"
         table.add_row("Detector Erro (XOR)", f"[{err_style}]{err_str}[/]")
         
-        # Inputs
+        # Button Encoder
         btn_code = self.last_action_result.get('button_code', (0,0))
-        table.add_row("Encoder Diodos", f"{btn_code[1]}{btn_code[0]}b")
+        btn_val = f"{btn_code[1]}{btn_code[0]}"
+        btn_names = {'00': 'VERMELHO', '01': 'VERDE', '10': 'AZUL', '11': 'AMARELO'}
+        btn_name = btn_names.get(btn_val, 'NENHUM')
+        table.add_row("Encoder Diodos", f"{btn_val}b ({btn_name})")
         
         return Panel(table, title="[bold]Estado do Hardware[/]", border_style=CONFIG['colors']['primary'])
 
@@ -149,7 +188,7 @@ class GeniusTUI:
             Layout(name="memory", ratio=2)
         )
         
-        # --- LEDs ---
+        # --- LEDs (Saída do 74HC139) ---
         led_grid = Table.grid(expand=True, padding=2)
         led_grid.add_column(justify="center")
         led_grid.add_column(justify="center")
@@ -158,21 +197,21 @@ class GeniusTUI:
         
         active_led = self.last_action_result.get('led_color', 'OFF')
         
-        def get_led_render(color, name):
+        def get_led_render(color, name, code):
             is_on = active_led == name
             symbol = CONFIG['symbols']['led_on'] if is_on else CONFIG['symbols']['led_off']
             style = f"bold {color}" if is_on else "dim white"
-            return f"[{style}]{symbol}\n{name}[/]"
+            return f"[{style}]{symbol}\n{name}\n({code})[/]"
 
         led_grid.add_row(
-            get_led_render("red", "VERMELHO"),
-            get_led_render("green", "VERDE"),
-            get_led_render("blue", "AZUL"),
-            get_led_render("yellow", "AMARELO")
+            get_led_render("red", "VERMELHO", "00"),
+            get_led_render("green", "VERDE", "01"),
+            get_led_render("blue", "AZUL", "10"),
+            get_led_render("yellow", "AMARELO", "11")
         )
         
-        # --- Memória ---
-        mem_table = Table(title="Memória RAM (74HC574)", box=box.SIMPLE_HEAD, expand=True)
+        # --- Memória (74HC574) ---
+        mem_table = Table(title="Memória RAM (74HC574 - 8 bits)", box=box.SIMPLE_HEAD, expand=True)
         mem_table.add_column("End", justify="right", style="dim")
         mem_table.add_column("Bits", justify="center")
         mem_table.add_column("Cor Armazenada", justify="left")
@@ -180,23 +219,24 @@ class GeniusTUI:
         mem_val = self.circuit.get_memory_value()
         mem_bin = f"{mem_val:08b}"
         
+        # Mapeamento: 2 bits por cor (4 posições de memória)
         color_map = {'00': 'VERMELHO', '01': 'VERDE', '10': 'AZUL', '11': 'AMARELO'}
         color_styles = {'VERMELHO': 'red', 'VERDE': 'green', 'AZUL': 'blue', 'AMARELO': 'yellow'}
         
         for i in range(4):
+            # Lê bits na ordem: End 0 = Q1Q0, End 1 = Q3Q2, End 2 = Q5Q4, End 3 = Q7Q6
             bit_pair = mem_bin[7-(i*2+1)] + mem_bin[7-(i*2)]
             color = color_map.get(bit_pair, "UNK")
             style = color_styles.get(color, "white")
             
-            pointer_icon = CONFIG['symbols']['pointer'] if self.circuit.pointer == i else " "
+            pointer_icon = ">" if self.circuit.pointer == i else " "
             mem_table.add_row(
                 f"{pointer_icon} {i}",
                 f"[{style}]{bit_pair}[/]",
                 f"[{style}]{color}[/]"
             )
 
-        # Combina em um layout interno (simulado com tabelas aninhadas ou apenas retornando um grupo)
-        # Para simplificar, retornamos uma tabela contendo os dois
+        # Combina em um layout interno
         main_grid = Table.grid(expand=True)
         main_grid.add_row(Panel(led_grid, title="Saída (LEDs)", border_style="white"))
         main_grid.add_row(Panel(mem_table, title="Conteúdo da Memória", border_style="white"))
@@ -204,38 +244,26 @@ class GeniusTUI:
         return Panel(main_grid, title="[bold]Visualização[/]", border_style=CONFIG['colors']['secondary'])
 
     def get_controls_panel(self) -> Panel:
-        """Gera o painel de ajuda/controles."""
-        table = Table(box=box.SIMPLE, expand=True, show_header=False)
-        table.add_column("Tecla", style="bold cyan")
-        table.add_column("Ação")
+        """Gera o painel de menu interativo."""
+        table = Table(box=box.SIMPLE, expand=True, show_header=False, padding=(0,1))
+        table.add_column("Opção", no_wrap=True)
         
-        controls = [
-            ("1", "Gerar Sequência (Clock+Store)"),
-            ("2", "Avançar Ponteiro (Clock)"),
-            ("R", "Botão VERMELHO"),
-            ("G", "Botão VERDE"),
-            ("B", "Botão AZUL"),
-            ("Y", "Botão AMARELO"),
-            ("0", "Resetar Circuito"),
-            ("A", "Auto Run (Demo Mode)"),
-            ("T", "Gerar Tabelas-Verdade"),
-            ("D", "Ver Documentação"),
-            ("Q", "Sair")
-        ]
+        options = self.main_menu_options if self.menu_state == "main" else self.autorun_menu_options
+        title = "[bold]Menu Principal[/]" if self.menu_state == "main" else "[bold]Modo Auto Run[/]"
         
-        for key, desc in controls:
-            table.add_row(f"[{key}]", desc)
+        for i, (label, _) in enumerate(options):
+            if i == self.selected_option:
+                style = "bold black on cyan"
+                prefix = "➤ "
+            else:
+                style = "dim white"
+                prefix = "  "
+            table.add_row(f"[{style}]{prefix}{label}[/]")
             
-        return Panel(table, title="[bold]Comandos[/]", border_style="white")
+        return Panel(table, title=title, border_style="white")
 
-    def auto_run(self):
+    def start_auto_run(self, is_demo: bool):
         """Executa uma demonstração automática do jogo."""
-        # Pergunta o modo
-        console.clear()
-        console.print(self.render())
-        mode = Prompt.ask("\n[bold yellow]Modo Auto Run:[/bold yellow] [1] Demo (Assistir) [2] Treino (Jogar)", choices=["1", "2"], default="1")
-        is_demo = (mode == "1")
-        
         self.log(f"Iniciando Auto Run ({'Demo' if is_demo else 'Treino'})...", "highlight")
         self.circuit.reset()
         
@@ -260,33 +288,39 @@ class GeniusTUI:
             # --- FASE DE EXIBIÇÃO ---
             self.log("Exibindo sequência...", "info")
             self.circuit.pointer = 0
+            self.circuit.mode = "SHOWING"
             
-            # Renderiza antes de começar
+            # Atualiza estado antes de começar
+            self.last_action_result = self.circuit.simulate({})
             console.clear()
             console.print(self.render())
             time.sleep(0.5)
 
             for i in range(level):
-                # Simula atualização visual
+                # Atualiza estado no ponteiro atual
                 self.last_action_result = self.circuit.simulate({})
                 led = self.last_action_result.get('led_color', 'OFF')
-                self.log(f"Passo {i}: {led}")
+                self.log(f"Passo {i+1}/{level}: {led}")
                 
                 # Renderiza para mostrar o LED aceso
                 console.clear()
                 console.print(self.render())
                 time.sleep(0.8)
                 
-                # Apaga LED (simulação visual)
+                # Avança ponteiro manualmente (sem pressionar botão)
+                self.circuit.pointer += 1
+                
+                # Apaga LED após avanço
+                self.last_action_result = self.circuit.simulate({})
                 self.last_action_result['led_color'] = 'OFF'
                 console.clear()
                 console.print(self.render())
-                time.sleep(0.2)
-                
-                self.circuit.pointer += 1
+                time.sleep(0.3)
             
             # Reset ponteiro para fase de resposta
             self.circuit.pointer = 0
+            self.circuit.mode = "WAITING"
+            self.last_action_result = self.circuit.simulate({})
             self.log("Vez do Jogador...", "warning")
             console.clear()
             console.print(self.render())
@@ -307,7 +341,7 @@ class GeniusTUI:
                     buttons = [0, 0, 0, 0]
                     buttons[btn_idx] = 1
                     
-                    self.log(f"Auto: Pressionando {colors[btn_idx]}...")
+                    self.log(f"Demo: Pressionando {colors[btn_idx]}...")
                     self.last_action_result = self.circuit.simulate({
                         'button_pressed': buttons,
                         'clock_pulse': False,
@@ -318,22 +352,36 @@ class GeniusTUI:
                     console.print(self.render())
                     
                     if self.last_action_result['status'] == 'GAME_OVER':
-                        self.log("Erro inesperado na demo!", "error")
+                        self.log("❌ Erro na demo!", "error")
+                        time.sleep(2)
                         return
+                    elif self.last_action_result['status'] == 'LEVEL_UP':
+                        self.log(f"✓ Nível {level} completo!", "success")
                     
                     time.sleep(0.8)
+                    
+                    # Apaga LED após resposta
+                    if i < level - 1:  # Não apaga no último
+                        self.last_action_result['led_color'] = 'OFF'
+                        console.clear()
+                        console.print(self.render())
+                        time.sleep(0.3)
             else:
                 # Modo Treino: Jogador joga
                 # Loop até completar o nível ou errar
                 steps_completed = 0
                 while steps_completed < level and not self.circuit.game_over:
                     # Espera input do usuário
-                    cmd = Prompt.ask(f"\n[{CONFIG['colors']['secondary']}]Sua vez (Passo {steps_completed}/{level}) - [R,G,B,Y]:[/]")
-                    cmd = cmd.upper()
+                    self.log(f"Sua vez (Passo {steps_completed+1}/{level}) - Pressione R, G, B, Y...", "warning")
+                    console.clear()
+                    console.print(self.render())
                     
-                    if cmd in ['R', 'G', 'B', 'Y']:
+                    # Captura tecla
+                    key = get_key().upper()
+                    
+                    if key in ['R', 'G', 'B', 'Y']:
                         btn_map = {'R': 0, 'G': 1, 'B': 2, 'Y': 3}
-                        idx = btn_map[cmd]
+                        idx = btn_map[key]
                         buttons = [0, 0, 0, 0]
                         buttons[idx] = 1
                         
@@ -343,6 +391,7 @@ class GeniusTUI:
                             'store_sequence': False
                         })
                         
+                        # Atualiza display
                         console.clear()
                         console.print(self.render())
                         
@@ -350,36 +399,34 @@ class GeniusTUI:
                             self.log("❌ GAME OVER!", "error")
                             time.sleep(2)
                             return
-                        elif self.last_action_result['status'] == 'CORRECT' or self.last_action_result['status'] == 'LEVEL_UP':
+                        elif self.last_action_result['status'] == 'CORRECT':
                             self.log("✓ Correto!", "success")
                             steps_completed += 1
-                    elif cmd == 'Q':
+                            time.sleep(0.5)
+                        elif self.last_action_result['status'] == 'LEVEL_UP':
+                            self.log(f"✓ Nível {level} completo!", "success")
+                            steps_completed += 1
+                            time.sleep(0.5)
+                    elif key == 'Q':
                         return
-                    else:
-                        self.log("Tecla inválida. Use R, G, B, Y.", "error")
 
             self.log("Nível concluído!", "success")
-            console.clear()
-            console.print(self.render())
             time.sleep(1)
             
         self.log("Demonstração concluída!", "highlight")
-        console.clear()
-        console.print(self.render())
         time.sleep(2)
 
     def get_logs_panel(self) -> Panel:
         """Gera o painel de logs."""
-        log_text = "\n".join(self.logs)
-        return Panel(log_text, title="[bold]Logs do Sistema[/]", border_style="dim white", height=10)
+        log_text = "\n".join(self.logs[-8:])  # Apenas últimos 8 logs
+        return Panel(log_text, title="[bold]Logs do Sistema[/]", border_style="dim white")
 
     def render(self) -> Layout:
         """Monta o layout completo."""
         layout = Layout()
         
-        # Estrutura Principal
+        # Estrutura Principal (sem header)
         layout.split_column(
-            # Layout(name="header", size=3), # Removido conforme solicitado
             Layout(name="main", ratio=1),
             Layout(name="footer", size=10)
         )
@@ -392,7 +439,6 @@ class GeniusTUI:
         )
         
         # Preenche os slots
-        # layout["header"].update(self.get_header())
         layout["left"].update(self.get_circuit_state_panel())
         layout["center"].update(self.get_visual_panel())
         layout["right"].update(self.get_controls_panel())
@@ -456,7 +502,23 @@ class GeniusTUI:
                 self.log("Circuito resetado.", "warning")
                 
             elif choice == 'A':
-                self.auto_run()
+                self.menu_state = "autorun_select"
+                self.selected_option = 0
+                self.log("Selecione o modo Auto Run...", "info")
+            
+            elif choice == 'DEMO':
+                self.menu_state = "main"
+                self.selected_option = 0
+                self.start_auto_run(True)
+                
+            elif choice == 'TREINO':
+                self.menu_state = "main"
+                self.selected_option = 0
+                self.start_auto_run(False)
+                
+            elif choice == 'BACK':
+                self.menu_state = "main"
+                self.selected_option = 0
                 
             elif choice == 'T':
                 self.log("Gerando tabelas-verdade...", "info")
@@ -473,31 +535,42 @@ class GeniusTUI:
 
     def run(self):
         """Loop principal da aplicação."""
-        with Live(self.render(), refresh_per_second=CONFIG['ui']['refresh_rate'], screen=True) as live:
+        with Live(self.render(), refresh_per_second=CONFIG['ui']['refresh_rate'], screen=True, auto_refresh=False) as live:
             while self.running:
                 live.update(self.render())
-                # Simula um input não bloqueante (na verdade bloqueia, mas redesenha antes)
-                # Para uma TUI real "non-blocking", precisaríamos de threads ou biblioteca específica.
-                # Aqui usamos o padrão de redesenhar -> pedir input -> processar -> repetir
-                
-                # Hack para input dentro do Live: Parar live temporariamente ou usar console.input
-                # O Live do Rich sobrescreve a tela. Input padrão pode quebrar.
-                # Vamos usar um prompt simples abaixo do layout.
+                live.refresh()
                 
                 try:
-                    # Pausa o Live para input limpo
-                    live.stop()
-                    console.clear()
-                    console.print(self.render()) # Imprime estático uma vez
+                    key = get_key()
                     
-                    cmd = Prompt.ask(f"\n[{CONFIG['colors']['secondary']}]Comando[/]")
-                    self.process_input(cmd)
+                    current_options = self.autorun_menu_options if self.menu_state == "autorun_select" else self.main_menu_options
                     
-                    # Retoma o Live
-                    live.start()
+                    if key == '\x1b[A': # Seta Cima
+                        self.selected_option = (self.selected_option - 1) % len(current_options)
+                    elif key == '\x1b[B': # Seta Baixo
+                        self.selected_option = (self.selected_option + 1) % len(current_options)
+                    elif key == '\r' or key == '\n': # Enter
+                        _, cmd = current_options[self.selected_option]
+                        self.process_input(cmd)
+                    elif key.upper() == 'Q':
+                        self.running = False
+                        
                 except KeyboardInterrupt:
                     self.running = False
 
+
+def get_key():
+    """Lê uma tecla pressionada (Linux/Unix)."""
+    fd = sys.stdin.fileno()
+    old_settings = termios.tcgetattr(fd)
+    try:
+        tty.setraw(sys.stdin.fileno())
+        ch = sys.stdin.read(1)
+        if ch == '\x1b':  # Escape sequence (setas)
+            ch += sys.stdin.read(2)
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
+    return ch
 
 def main():
     tui = GeniusTUI()

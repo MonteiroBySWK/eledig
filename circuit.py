@@ -148,7 +148,7 @@ class Circuit:
         
         return (led_color, led_outputs)
     
-    def check_player_answer(self, button_pressed: List[int]) -> bool:
+    def check_player_answer(self, button_pressed: List[int]) -> Tuple[bool, int]:
         """
         Verifica se a resposta do jogador está correta.
         
@@ -156,7 +156,9 @@ class Circuit:
             button_pressed: Lista [BTN0, BTN1, BTN2, BTN3] indicando qual botão foi pressionado
             
         Returns:
-            True se correto, False se erro (Game Over)
+            Tupla (correto, erro) onde:
+            - correto: True se correto, False se erro
+            - erro: 1 se há erro, 0 se está correto
         """
         # Codifica o botão pressionado
         button_code = self.diode_encoder.calculate_output(button_pressed)
@@ -165,14 +167,15 @@ class Circuit:
         expected_code = self.get_expected_color()
         
         # Detecta erro (XOR entre esperado e botão)
+        # XOR compara bit a bit: se igual = 0, se diferente = 1
         error_inputs = [expected_code[0], expected_code[1], button_code[0], button_code[1]]
         error = self.error_detector.calculate_output(error_inputs)
         
         if error == 1:
             self.game_over = True
-            return False
+            return False, error
         
-        return True
+        return True, error
     
     def simulate(self, inputs: Dict[str, any]) -> Dict[str, any]:
         """
@@ -208,9 +211,9 @@ class Circuit:
         # Compara ponteiro com nível
         comparison = self.compare_pointer_level()
         
-        # Verifica sinal FIM_SEQ (A >= B)
-        # Se o ponteiro alcançou o nível, completou a sequência
-        fim_seq = comparison['A>B'] or comparison['A=B']
+        # Verifica sinal FIM_SEQ (A > B)
+        # O usuário especificou que FIM_SEQ é QA > B
+        fim_seq = comparison['A>B']
         
         # Multiplexador seleciona cor esperada baseada no ponteiro
         expected_color = self.get_expected_color()
@@ -218,17 +221,20 @@ class Circuit:
         # Decodifica para LED (mostra a cor esperada)
         led_color, led_states = self.decode_to_led(expected_color)
         
-        # Lógica de Jogo (Simplificada para simulação)
-        # Na prática, o hardware reage instantaneamente. Aqui simulamos passos.
+        # Lógica de Jogo (Baseada no Hardware Real)
+        # O hardware compara em tempo real: Memória vs Botão
         
         status = "OK"
+        error_detected = 0
+        
         if self.game_over:
             status = "GAME_OVER"
         elif any(button_pressed):
             # Se botão pressionado, verifica erro
-            correct = self.check_player_answer(button_pressed)
+            correct, error_detected = self.check_player_answer(button_pressed)
             if not correct:
                 status = "GAME_OVER"
+                self.mode = "GAME_OVER"
             else:
                 status = "CORRECT"
                 # Avança ponteiro (simulação do clock do jogador)
@@ -237,21 +243,25 @@ class Circuit:
                 # RECALCULA ESTADO APÓS AVANÇO DO PONTEIRO
                 # O hardware atualiza o comparador imediatamente
                 comparison = self.compare_pointer_level()
-                fim_seq = comparison['A>B'] or comparison['A=B']
+                fim_seq = comparison['A>B']
+                
+                # Atualiza a cor esperada após avançar o ponteiro
+                expected_color = self.get_expected_color()
+                led_color, led_states = self.decode_to_led(expected_color)
         
-        # Se FIM_SEQ (Ponteiro >= Nível), reseta ponteiro (simulação)
-        if fim_seq:
-             # Na prática, FIM_SEQ reseta o ponteiro.
-             # Se estávamos jogando e chegamos ao fim, passamos de nível?
-             # O hardware não tem "lógica de jogo" complexa, apenas contadores.
-             # Vamos assumir que se completou a sequência sem erro, avança nível.
-             if status == "CORRECT": # Se chegou aqui sem erro APÓS uma jogada
-                 self.level += 1
-                 self.pointer = 0
-                 status = "LEVEL_UP"
-             elif status == "OK":
-                 # Apenas exibição ou estado ocioso, não avança nível
-                 pass
+        # Se FIM_SEQ (Ponteiro >= Nível), reseta ponteiro e avança nível
+        if fim_seq and status == "CORRECT":
+            # Completou a sequência sem erro, avança nível
+            self.level += 1
+            self.pointer = 0
+            status = "LEVEL_UP"
+            self.mode = "IDLE"
+        elif fim_seq and status == "OK":
+            # Fase de exibição completa, aguarda resposta do jogador
+            self.mode = "WAITING"
+        elif comparison['A<B']:
+            # Ainda na fase de exibição
+            self.mode = "SHOWING"
         
         # Monta resultado
         result = {
@@ -266,7 +276,9 @@ class Circuit:
             'led_states': led_states,
             'game_over': self.game_over,
             'status': status,
-            'fim_seq': fim_seq
+            'fim_seq': fim_seq,
+            'error_detected': error_detected,
+            'mode': self.mode
         }
         
         return result
