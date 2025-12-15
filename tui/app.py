@@ -7,6 +7,7 @@ from rich.table import Table
 from rich.align import Align
 from rich import box
 from rich.live import Live
+from rich.panel import Panel
 
 from circuit import Circuit
 from tui.config import CONFIG
@@ -97,7 +98,7 @@ class GeniusTUI:
         
         return layout
 
-    def start_auto_run(self, is_demo: bool):
+    def start_auto_run(self, is_demo: bool, live: Live):
         """Executa uma demonstração automática do jogo."""
         self.log(f"Iniciando Auto Run ({'Demo' if is_demo else 'Treino'})...", "highlight")
         self.circuit.reset()
@@ -111,8 +112,7 @@ class GeniusTUI:
         self.log("Sequência gerada.", "success")
         
         # Renderiza estado inicial
-        self.console.clear()
-        self.console.print(self.render())
+        live.update(self.render(), refresh=True)
         time.sleep(1 * self.autorun_speed)
         
         # Loop de níveis (até o limite da memória ou erro)
@@ -127,8 +127,7 @@ class GeniusTUI:
             
             # Atualiza estado antes de começar
             self.last_action_result = self.circuit.simulate({})
-            self.console.clear()
-            self.console.print(self.render())
+            live.update(self.render(), refresh=True)
             time.sleep(0.5 * self.autorun_speed)
 
             for i in range(level + 1):
@@ -138,8 +137,7 @@ class GeniusTUI:
                 self.log(f"Passo {i+1}/{level + 1}: {led}")
                 
                 # Renderiza para mostrar o LED aceso
-                self.console.clear()
-                self.console.print(self.render())
+                live.update(self.render(), refresh=True)
                 time.sleep(0.8 * self.autorun_speed)
                 
                 # Avança ponteiro manualmente (sem pressionar botão)
@@ -148,8 +146,7 @@ class GeniusTUI:
                 # Apaga LED após avanço
                 self.last_action_result = self.circuit.simulate({})
                 self.last_action_result['led_color'] = 'OFF'
-                self.console.clear()
-                self.console.print(self.render())
+                live.update(self.render(), refresh=True)
                 time.sleep(0.3 * self.autorun_speed)
             
             # Reset ponteiro para fase de resposta
@@ -157,8 +154,7 @@ class GeniusTUI:
             self.circuit.mode = "WAITING"
             self.last_action_result = self.circuit.simulate({})
             self.log("Vez do Jogador...", "warning")
-            self.console.clear()
-            self.console.print(self.render())
+            live.update(self.render(), refresh=True)
             time.sleep(1 * self.autorun_speed)
             
             # --- FASE DE RESPOSTA ---
@@ -183,8 +179,7 @@ class GeniusTUI:
                         'store_sequence': False
                     })
                     
-                    self.console.clear()
-                    self.console.print(self.render())
+                    live.update(self.render(), refresh=True)
                     
                     if self.last_action_result['status'] == 'GAME_OVER':
                         self.log("Erro na demo!", "error")
@@ -202,8 +197,7 @@ class GeniusTUI:
                     # Apaga LED após resposta
                     if i < level:  # Não apaga no último
                         self.last_action_result['led_color'] = 'OFF'
-                        self.console.clear()
-                        self.console.print(self.render())
+                        live.update(self.render(), refresh=True)
                         time.sleep(0.3 * self.autorun_speed)
             else:
                 # Modo Treino: Jogador joga (Menu Interativo)
@@ -225,9 +219,27 @@ class GeniusTUI:
                             prefix = "  "
                         menu_table.add_row(f"[{style}]{prefix}{color_name}[/]")
                     
-                    self.console.clear()
-                    self.console.print(self.render())
-                    self.console.print(Align.center(menu_table))
+                    # Renderiza layout + menu sobreposto (ou apenas layout com menu no log/painel)
+                    # Como render() retorna um layout, podemos injetar o menu ou imprimir depois.
+                    # Mas live.update substitui a tela.
+                    # Vamos adicionar o menu ao layout temporariamente ou imprimir abaixo?
+                    # Live update substitui tudo.
+                    # O ideal é modificar o render() para aceitar um overlay ou imprimir o menu como parte do layout.
+                    # Mas para simplificar, vamos imprimir o layout normal e assumir que o usuário vê as instruções no log,
+                    # ou melhor, vamos criar um layout temporário com o menu.
+                    
+                    # Hack rápido: Adicionar o menu ao painel de logs ou criar um painel extra.
+                    # Vamos usar o console.print(Align...) não funciona bem dentro do live update.
+                    # Vamos modificar o render para mostrar o menu se estivermos nesse estado?
+                    # Não, start_auto_run é um loop bloqueante.
+                    
+                    # Vamos criar um layout customizado aqui.
+                    base_layout = self.render()
+                    # Substitui o painel de controles pelo menu de seleção de cores
+                    menu_panel = Panel(menu_table, title="[bold]Sua Vez[/]", border_style="green")
+                    base_layout["right"].update(menu_panel)
+                    
+                    live.update(base_layout, refresh=True)
                     
                     key = get_key()
                     
@@ -246,8 +258,7 @@ class GeniusTUI:
                             'store_sequence': False
                         })
                         
-                        self.console.clear()
-                        self.console.print(self.render())
+                        live.update(self.render(), refresh=True)
                         
                         if self.last_action_result['status'] == 'GAME_OVER':
                             self.log("FIM DE JOGO!", "error")
@@ -275,7 +286,7 @@ class GeniusTUI:
         self.log("Demonstração concluída!", "highlight")
         time.sleep(2 * self.autorun_speed)
 
-    def process_input(self, choice: str):
+    def process_input(self, choice: str, live: Live):
         """Processa a escolha do menu."""
         if self.menu_state == "main":
             if choice == '0':
@@ -329,9 +340,9 @@ class GeniusTUI:
 
     def run(self):
         """Loop principal da aplicação."""
-        with Live(self.render(), refresh_per_second=CONFIG['ui']['refresh_rate'], screen=True) as live:
+        with Live(self.render(), console=self.console, refresh_per_second=CONFIG['ui']['refresh_rate'], screen=True, auto_refresh=False) as live:
             while self.running:
-                live.update(self.render())
+                live.update(self.render(), refresh=True)
                 
                 # Determina opções atuais
                 if self.menu_state == "main":
@@ -350,7 +361,7 @@ class GeniusTUI:
                         self.selected_option = (self.selected_option + 1) % len(current_options)
                     elif key in ['\r', '\n']: # ENTER
                         _, code = current_options[self.selected_option]
-                        self.process_input(code)
+                        self.process_input(code, live)
                     elif key.upper() == 'Q':
                         self.running = False
                         
